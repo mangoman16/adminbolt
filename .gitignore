@@ -1,0 +1,12 @@
+# Secrets: real env files, but keep examples
+.env
+.env.*
+!.env.example
+
+# Certificates / ACME keys
+acme.json
+letsencrypt/
+
+# Logs and archives
+*.log
+*.zip

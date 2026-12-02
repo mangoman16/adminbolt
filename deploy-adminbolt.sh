@@ -1,5 +1,5 @@
 #!/bin/bash
-# Example: bash deploy-adminbolt.sh -n admin-bolt.meintestsystem.com -l no -p 'YOUR_PASSWORD'
+# Example: bash deploy-adminbolt.sh -n admin-bolt.example.com -l no -p 'YOUR_PASSWORD'
 
 set -e
 set -o pipefail

@@ -212,6 +212,22 @@ for tool in curl ss; do
     fi
 done
 
+# Clock: must be correct, because TLS certificates and the license server depend on it.
+# A wrong clock made the panel setup fail with "certificate is not yet valid".
+# Restoring a Proxmox snapshot that includes RAM also restores its old time.
+# We compare our clock with the Date header of the vendor's web server.
+if ! web_date=$(curl -fsSI --connect-timeout 10 --max-time 30 https://get.adminbolt.com/install.sh | grep -i '^date:' | cut -d ' ' -f 2- | tr -d '\r'); then
+    fail "Could not read the time from get.adminbolt.com. Check the network and the system clock."
+fi
+web_seconds=$(date -d "$web_date" +%s)
+local_seconds=$(date +%s)
+clock_offset=$((local_seconds - web_seconds))
+# Allow up to 5 minutes difference in either direction.
+if [ "$clock_offset" -lt -300 ] || [ "$clock_offset" -gt 300 ]; then
+    fail "The system clock is off by $clock_offset seconds. Fix the time (for example: chronyc makestep) and run again."
+fi
+log "Clock offset: $clock_offset seconds"
+
 # Port 8443 must be free for the AdminBolt panel.
 # ss -ltnH lists listening TCP ports without a header; any output means the port is taken.
 if [ "$(ss -ltnH 'sport = :8443')" != "" ]; then

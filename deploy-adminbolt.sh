@@ -146,8 +146,8 @@ fi
 # ===== Create the run folder for logs and files =====
 # Mode 700: only root can read it, because the logs may contain sensitive details.
 STEP="Create installation folder"
-mkdir -p -m 700 /root/install/admin_bolt 2>> "$LOG_FILE"
-RUN_DIR="/root/install/admin_bolt/$(date '+%Y-%m-%d_%H-%M-%S')"
+mkdir -p -m 700 /root/install/adminbolt 2>> "$LOG_FILE"
+RUN_DIR="/root/install/adminbolt/$(date '+%Y-%m-%d_%H-%M-%S')"
 mkdir -m 700 "$RUN_DIR" 2>> "$LOG_FILE"
 LOG_FILE="$RUN_DIR/setup.log"
 INSTALL_SCRIPT="$RUN_DIR/adminbolt-install.sh"

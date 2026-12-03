@@ -2,25 +2,59 @@
 # Ready check for an AdminBolt server. Run it as root on the server after deploy-adminbolt.sh.
 # Example: bash check-adminbolt.sh -n adminbolt.example.com
 # Add -c to remove the downloaded installer copies, but only when every check passed.
-# Exit code: 0 = ready, 1 = at least one check failed, 2 = wrong usage.
 #
-# No set -e here: checks are expected to fail sometimes, and we want to see every result.
+# Output: one line of JSON, for example
+#   {"status":"success","hostname":"adminbolt.example.com","errors":[],"warnings":[],"cleanup":"not requested"}
+#   {"status":"fail","hostname":"adminbolt.example.com","errors":["License invalid"],"warnings":[],"cleanup":"not requested"}
+# Exit code: 0 = success, 1 = at least one check failed, 2 = wrong usage.
+#
+# No set -e here: checks are expected to fail sometimes, and we want to collect every error.
 
 SERVER_NAME=""
 CLEANUP="no"
-FAILED="no"
-
-ok() {
-    echo "OK    $*"
-}
+CLEANUP_RESULT="not requested"
+ERRORS=()    # Bash array: every failed check adds one message
+WARNINGS=()  # problems that do not make the server unusable
 
 fail() {
-    echo "FAIL  $*"
-    FAILED="yes"
+    ERRORS+=("$*")
 }
 
 warn() {
-    echo "WARN  $*"
+    WARNINGS+=("$*")
+}
+
+# Make text safe inside a JSON string: escape \ and ", replace tabs and carriage returns.
+json_escape() {
+    local text="$1"
+    text="${text//\\/\\\\}"
+    text="${text//\"/\\\"}"
+    text="${text//$'\t'/ }"
+    text="${text//$'\r'/}"
+    printf '%s' "$text"
+}
+
+# Turn the arguments into a JSON list, for example: ["first","second"]
+json_list() {
+    local list=""
+    local item
+    for item in "$@"; do
+        if [ "$list" != "" ]; then
+            list="$list,"
+        fi
+        list="$list\"$(json_escape "$item")\""
+    done
+    printf '[%s]' "$list"
+}
+
+# Print the result as one line of JSON. $1 is success or fail.
+print_result() {
+    printf '{"status":"%s","hostname":"%s","errors":%s,"warnings":%s,"cleanup":"%s"}\n' \
+        "$1" \
+        "$(json_escape "$SERVER_NAME")" \
+        "$(json_list "${ERRORS[@]}")" \
+        "$(json_list "${WARNINGS[@]}")" \
+        "$CLEANUP_RESULT"
 }
 
 usage() {
@@ -30,6 +64,7 @@ usage() {
     echo "  -h  Show this help"
 }
 
+# ===== Read and check the options =====
 while getopts ":n:ch" option; do
     case "$option" in
         n)
@@ -42,62 +77,66 @@ while getopts ":n:ch" option; do
             usage
             exit 0
             ;;
+        :)
+            fail "Option -$OPTARG needs a value"
+            ;;
         *)
-            usage
-            exit 2
+            fail "Unknown option -$OPTARG"
             ;;
     esac
 done
 
 if [ "$SERVER_NAME" = "" ]; then
-    usage
-    exit 2
+    fail "The -n hostname option is required"
 fi
+# A hostname only contains letters, digits, dots and hyphens.
+case "$SERVER_NAME" in
+    *[!a-zA-Z0-9.-]*)
+        fail "The value after -n is not a valid hostname"
+        ;;
+esac
 if [ "$(id -u)" -ne 0 ]; then
-    echo "Please run this as root."
+    fail "Please run this as root"
+fi
+if [ "${#ERRORS[@]}" -gt 0 ]; then
+    print_result fail
     exit 2
 fi
 
 PANEL_URL="https://$SERVER_NAME:8443"
-echo "Checking AdminBolt on $SERVER_NAME"
+
+# ===== Checks =====
 
 # 1. Did our deployment script reach its last step for this hostname?
-if grep -Fxq "$SERVER_NAME" /root/install/admin_bolt/*/install.complete 2>/dev/null; then
-    ok "Deployment finished (install.complete found)"
-else
-    fail "No install.complete for $SERVER_NAME under /root/install/admin_bolt/"
+if ! grep -Fxq "$SERVER_NAME" /root/install/adminbolt/*/install.complete 2>/dev/null; then
+    fail "No install.complete for $SERVER_NAME under /root/install/adminbolt/"
 fi
 
 # 2. Are the AdminBolt packages installed?
 for package in bolt-panel bolt-nginx bolt-php bolt-agent; do
-    if rpm -q "$package" > /dev/null 2>&1; then
-        ok "Package $package installed"
-    else
+    if ! rpm -q "$package" > /dev/null 2>&1; then
         fail "Package $package missing"
     fi
 done
 
 # 3. Are the services running and enabled at boot?
 for service in bolt-nginx bolt-php bolt-agent rspamd; do
-    if systemctl is-active --quiet "$service" 2>/dev/null && systemctl is-enabled --quiet "$service" 2>/dev/null; then
-        ok "Service $service active and enabled"
-    else
-        fail "Service $service not active or not enabled"
+    if ! systemctl is-active --quiet "$service" 2>/dev/null; then
+        fail "Service $service is not running"
+    fi
+    if ! systemctl is-enabled --quiet "$service" 2>/dev/null; then
+        fail "Service $service is not enabled at boot"
     fi
 done
 
 # 4. Do Linux and AdminBolt use the expected hostname?
 current_hostname=$(hostnamectl --static 2>/dev/null)
-if [ "$current_hostname" = "$SERVER_NAME" ]; then
-    ok "Linux hostname is $SERVER_NAME"
-else
+if [ "$current_hostname" != "$SERVER_NAME" ]; then
     fail "Linux hostname is '$current_hostname', expected $SERVER_NAME"
 fi
 
 actual_url=$(bolt-cli admin-url --no-interaction 2>/dev/null | tail -n 1)
-if [ "$actual_url" = "$PANEL_URL" ]; then
-    ok "AdminBolt admin URL is $PANEL_URL"
-else
+if [ "$actual_url" != "$PANEL_URL" ]; then
     fail "AdminBolt admin URL is '$actual_url', expected $PANEL_URL"
 fi
 
@@ -105,7 +144,7 @@ fi
 bolt-cli revalidate-license --no-interaction > /dev/null 2>&1
 license_result=$?
 case "$license_result" in
-    0) ok "License valid" ;;
+    0) ;;
     3) fail "No license key stored" ;;
     4) fail "License server unreachable" ;;
     6) fail "License invalid" ;;
@@ -117,9 +156,7 @@ esac
 dns_ip=$(getent ahostsv4 "$SERVER_NAME" | awk 'NR == 1 { print $1 }')
 if [ "$dns_ip" = "" ]; then
     fail "DNS: $SERVER_NAME does not resolve"
-elif hostname -I | tr ' ' '\n' | grep -Fxq "$dns_ip"; then
-    ok "DNS: $SERVER_NAME resolves to $dns_ip (this server)"
-else
+elif ! hostname -I | tr ' ' '\n' | grep -Fxq "$dns_ip"; then
     warn "DNS: $SERVER_NAME resolves to $dns_ip, which is not on this server's interfaces (fine behind NAT, otherwise wrong)"
 fi
 
@@ -133,17 +170,17 @@ if [ "$curl_result" -ne 0 ]; then
     fail "HTTPS: $PANEL_URL failed (curl exit code $curl_result; 60 means the certificate is not trusted)"
 else
     case "$http_code" in
-        2??|3??) ok "HTTPS: $PANEL_URL answers with HTTP $http_code and a trusted certificate" ;;
+        2??|3??) ;;
         *) fail "HTTPS: $PANEL_URL answers with HTTP $http_code" ;;
     esac
 fi
 
-echo
-if [ "$FAILED" = "yes" ]; then
-    echo "NOT READY"
+# ===== Result =====
+if [ "${#ERRORS[@]}" -gt 0 ]; then
     if [ "$CLEANUP" = "yes" ]; then
-        echo "Cleanup skipped: the installer files are kept for troubleshooting."
+        CLEANUP_RESULT="skipped because checks failed"
     fi
+    print_result fail
     exit 1
 fi
 
@@ -151,11 +188,10 @@ fi
 # We remove only the installer copies. Logs and install.complete stay as evidence,
 # and this check needs install.complete the next time it runs.
 if [ "$CLEANUP" = "yes" ]; then
-    rm -f /root/install/admin_bolt/*/adminbolt-install.sh  # downloaded by deploy-adminbolt.sh
-    rm -f /root/adminbolt-installer.sh                     # copy the vendor installer may leave behind
-    echo "Cleanup: removed installer copies. Logs are kept in /root/install/admin_bolt/."
+    rm -f /root/install/adminbolt/*/adminbolt-install.sh  # downloaded by deploy-adminbolt.sh
+    rm -f /root/adminbolt-installer.sh                    # copy the vendor installer may leave behind
+    CLEANUP_RESULT="done"
 fi
 
-echo "READY"
-echo "Also open $PANEL_URL from outside the server and sign in once to confirm."
+print_result success
 exit 0

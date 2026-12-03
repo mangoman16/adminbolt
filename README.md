@@ -37,7 +37,7 @@ Quiet mode (no `-v`) prints one line: `SUCCESS: ...` or `FAILED: <reason>`.
 
 What it does: checks requirements, downloads and runs the official installer, checks packages and services, applies the license, sets the hostname, requests the hostname certificate and sets the admin password. The admin password is temporary and must be changed at first login.
 
-Files are kept in `/root/install/admin_bolt/<date_time>/`:
+Files are kept in `/root/install/adminbolt/<date_time>/`:
 
 | File | Content |
 | --- | --- |
@@ -53,7 +53,19 @@ Files are kept in `/root/install/admin_bolt/<date_time>/`:
 bash check-adminbolt.sh -n adminbolt.example.com
 ```
 
-Prints one `OK`, `WARN` or `FAIL` line per check, then `READY` (exit 0) or `NOT READY` (exit 1).
+Prints one line of JSON and exits with 0 (success), 1 (a check failed) or 2 (wrong usage):
+
+```json
+{"status":"success","hostname":"adminbolt.example.com","errors":[],"warnings":[],"cleanup":"not requested"}
+{"status":"fail","hostname":"adminbolt.example.com","errors":["License invalid","Service rspamd is not running"],"warnings":[],"cleanup":"not requested"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `success` or `fail` |
+| `errors` | One message per failed check; empty on success |
+| `warnings` | Problems that do not fail the check, e.g. DNS behind NAT |
+| `cleanup` | `not requested`, `done`, or `skipped because checks failed` |
 
 It verifies:
 

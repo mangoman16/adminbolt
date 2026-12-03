@@ -14,7 +14,7 @@ ok() {
     echo "OK    $*"
 }
 
-bad() {
+fail() {
     echo "FAIL  $*"
     FAILED="yes"
 }
@@ -65,7 +65,7 @@ echo "Checking AdminBolt on $SERVER_NAME"
 if grep -Fxq "$SERVER_NAME" /root/install/admin_bolt/*/install.complete 2>/dev/null; then
     ok "Deployment finished (install.complete found)"
 else
-    bad "No install.complete for $SERVER_NAME under /root/install/admin_bolt/"
+    fail "No install.complete for $SERVER_NAME under /root/install/admin_bolt/"
 fi
 
 # 2. Are the AdminBolt packages installed?
@@ -73,7 +73,7 @@ for package in bolt-panel bolt-nginx bolt-php bolt-agent; do
     if rpm -q "$package" > /dev/null 2>&1; then
         ok "Package $package installed"
     else
-        bad "Package $package missing"
+        fail "Package $package missing"
     fi
 done
 
@@ -82,7 +82,7 @@ for service in bolt-nginx bolt-php bolt-agent rspamd; do
     if systemctl is-active --quiet "$service" 2>/dev/null && systemctl is-enabled --quiet "$service" 2>/dev/null; then
         ok "Service $service active and enabled"
     else
-        bad "Service $service not active or not enabled"
+        fail "Service $service not active or not enabled"
     fi
 done
 
@@ -91,14 +91,14 @@ current_hostname=$(hostnamectl --static 2>/dev/null)
 if [ "$current_hostname" = "$SERVER_NAME" ]; then
     ok "Linux hostname is $SERVER_NAME"
 else
-    bad "Linux hostname is '$current_hostname', expected $SERVER_NAME"
+    fail "Linux hostname is '$current_hostname', expected $SERVER_NAME"
 fi
 
 actual_url=$(bolt-cli admin-url --no-interaction 2>/dev/null | tail -n 1)
 if [ "$actual_url" = "$PANEL_URL" ]; then
     ok "AdminBolt admin URL is $PANEL_URL"
 else
-    bad "AdminBolt admin URL is '$actual_url', expected $PANEL_URL"
+    fail "AdminBolt admin URL is '$actual_url', expected $PANEL_URL"
 fi
 
 # 5. Is the license valid? Exit codes are documented for revalidate-license.
@@ -106,17 +106,17 @@ bolt-cli revalidate-license --no-interaction > /dev/null 2>&1
 license_result=$?
 case "$license_result" in
     0) ok "License valid" ;;
-    3) bad "No license key stored" ;;
-    4) bad "License server unreachable" ;;
-    6) bad "License invalid" ;;
-    *) bad "License check failed (exit code $license_result)" ;;
+    3) fail "No license key stored" ;;
+    4) fail "License server unreachable" ;;
+    6) fail "License invalid" ;;
+    *) fail "License check failed (exit code $license_result)" ;;
 esac
 
 # 6. Does the hostname resolve, and to this server?
 # A server behind NAT does not have its public IP on an interface, so a mismatch is only a warning.
 dns_ip=$(getent ahostsv4 "$SERVER_NAME" | awk 'NR == 1 { print $1 }')
 if [ "$dns_ip" = "" ]; then
-    bad "DNS: $SERVER_NAME does not resolve"
+    fail "DNS: $SERVER_NAME does not resolve"
 elif hostname -I | tr ' ' '\n' | grep -Fxq "$dns_ip"; then
     ok "DNS: $SERVER_NAME resolves to $dns_ip (this server)"
 else
@@ -130,11 +130,11 @@ http_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 15 --noproxy '*' 
     --resolve "$SERVER_NAME:8443:127.0.0.1" "$PANEL_URL/" 2>/dev/null)
 curl_result=$?
 if [ "$curl_result" -ne 0 ]; then
-    bad "HTTPS: $PANEL_URL failed (curl exit code $curl_result; 60 means the certificate is not trusted)"
+    fail "HTTPS: $PANEL_URL failed (curl exit code $curl_result; 60 means the certificate is not trusted)"
 else
     case "$http_code" in
         2??|3??) ok "HTTPS: $PANEL_URL answers with HTTP $http_code and a trusted certificate" ;;
-        *) bad "HTTPS: $PANEL_URL answers with HTTP $http_code" ;;
+        *) fail "HTTPS: $PANEL_URL answers with HTTP $http_code" ;;
     esac
 fi
 

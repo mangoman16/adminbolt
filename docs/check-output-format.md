@@ -4,7 +4,7 @@ Every ready check script, for any application, prints its result in this format,
 
 ## Rules
 
-- **One line of JSON on stdout.** Nothing else goes to stdout. Help text (`-h`) is the only exception.
+- **One line of JSON on stdout.** Nothing else goes to stdout. Help text (`-h`) is the only exception. Progress and debug output (`-v`) goes to stderr.
 - **The exit code matches `status`:**
 
   | Exit code | `status` | Meaning |
@@ -70,6 +70,8 @@ Use these codes for problems with how a check was started (status `error`), so t
 | --- | --- |
 | `missing_option_value` | An option was given without its value |
 | `unknown_option` | An option the script does not know |
+| `duplicate_option` | An option was given more than once |
+| `unexpected_argument` | Extra text after the options |
 | `missing_hostname` | The hostname option is missing |
 | `invalid_hostname` | The hostname contains characters a hostname cannot have |
 | `not_root` | The check must run as root |
@@ -78,6 +80,6 @@ Each application documents its own check codes in its README.
 
 ## Writing a check script in Bash
 
-Copy the JSON helpers (`json_escape`, `fail`, `warn`, `json_list`, `print_result`) from `check-adminbolt.sh`. Each script keeps its own copy, so a single file can be copied onto a server and run without anything else. `jq` is not needed.
+Copy the JSON helpers (`json_escape`, `add_error`, `add_warning`, `json_list`, `print_result`) from `check-adminbolt.sh`. Each script keeps its own copy, so a single file can be copied onto a server and run without anything else. `jq` is not needed.
 
 `json_escape` escapes `\`, `"`, newlines, carriage returns and tabs, and removes other control characters. Text must be UTF-8.

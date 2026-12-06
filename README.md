@@ -76,7 +76,16 @@ Prints one line of JSON in the shared [check output format](docs/check-output-fo
 | `https_bad_status` | error | The panel answers with an HTTP error status |
 | `dns_not_local` | warning | The hostname resolves to an IP that is not on this server (fine behind NAT) |
 
-`details.cleanup` is `not requested`, `done`, or `skipped because checks failed`. Add `-c` to remove the installer copies after a successful check. Logs and `install.complete` are kept.
+| Option | Meaning |
+| --- | --- |
+| `-n` | Full server hostname used for the deployment (required) |
+| `-c` | Remove the installer copies after a successful check. Logs and `install.complete` are kept |
+| `-v` | Show each check and its result on stderr, for troubleshooting. The JSON stays on stdout |
+| `-h` | Show help |
+
+`details.cleanup` is `not requested`, `done`, or `skipped because checks failed`.
+
+To see exactly which command fails, run `bash -x check-adminbolt.sh -n <hostname>`: Bash prints every line before it runs it.
 
 It does not prove the panel is reachable from the internet or that a customer can sign in. Do that once by hand: open `https://<hostname>:8443` from outside and sign in.
 

@@ -53,31 +53,39 @@ Files are kept in `/root/install/adminbolt/<date_time>/`:
 bash check-adminbolt.sh -n adminbolt.example.com
 ```
 
-Prints one line of JSON and exits with 0 (success), 1 (a check failed) or 2 (wrong usage):
+Prints one line of JSON in the shared [check output format](docs/check-output-format.md) and exits with 0 (`success`), 1 (`fail`) or 2 (`error`: the check could not run):
 
 ```json
-{"status":"success","hostname":"adminbolt.example.com","errors":[],"warnings":[],"cleanup":"not requested"}
-{"status":"fail","hostname":"adminbolt.example.com","errors":["License invalid","Service rspamd is not running"],"warnings":[],"cleanup":"not requested"}
+{"format_version":1,"app":"adminbolt","host":"adminbolt.example.com","status":"fail","time":"2026-12-03T11:40:00Z","errors":[{"code":"license_invalid","message":"License invalid"}],"warnings":[],"details":{"cleanup":"not requested"}}
 ```
 
-| Field | Meaning |
+| Code | Type | Meaning |
+| --- | --- | --- |
+| `deploy_incomplete` | error | No `install.complete` for this hostname: the deploy script did not finish |
+| `package_missing` | error | A Bolt package (`bolt-panel`, `bolt-nginx`, `bolt-php`, `bolt-agent`) is not installed |
+| `service_not_running` | error | `bolt-nginx`, `bolt-php`, `bolt-agent` or `rspamd` is not running |
+| `service_not_enabled` | error | One of these services does not start at boot |
+| `hostname_mismatch` | error | The Linux hostname differs from `-n` |
+| `admin_url_mismatch` | error | AdminBolt's admin URL is not `https://<hostname>:8443` |
+| `license_missing` | error | No license key stored |
+| `license_server_unreachable` | error | The license server could not be reached |
+| `license_invalid` | error | The license is invalid |
+| `license_check_failed` | error | `bolt-cli revalidate-license` failed in another way |
+| `dns_not_resolving` | error | The hostname does not resolve in DNS |
+| `https_failed` | error | No HTTPS answer on port 8443, or the certificate is not trusted for the hostname |
+| `https_bad_status` | error | The panel answers with an HTTP error status |
+| `dns_not_local` | warning | The hostname resolves to an IP that is not on this server (fine behind NAT) |
+
+| Option | Meaning |
 | --- | --- |
-| `status` | `success` or `fail` |
-| `errors` | One message per failed check; empty on success |
-| `warnings` | Problems that do not fail the check, e.g. DNS behind NAT |
-| `cleanup` | `not requested`, `done`, or `skipped because checks failed` |
+| `-n` | Full server hostname used for the deployment (required) |
+| `-c` | Remove the installer copies after a successful check. Logs and `install.complete` are kept |
+| `-v` | Show each check and its result on stderr, for troubleshooting. The JSON stays on stdout |
+| `-h` | Show help |
 
-It verifies:
+`details.cleanup` is `not requested`, `done`, or `skipped because checks failed`.
 
-- the deploy script finished for this hostname (`install.complete`)
-- the AdminBolt packages are installed
-- `bolt-nginx`, `bolt-php`, `bolt-agent` and `rspamd` are running and enabled
-- the Linux hostname and the AdminBolt admin URL match the hostname
-- the license is valid (`bolt-cli revalidate-license`)
-- the hostname resolves in DNS (a warning if it is not one of this server's IPs, e.g. behind NAT)
-- the panel answers over HTTPS on port 8443 with a trusted certificate for the hostname
-
-Add `-c` to remove the installer copies after a successful check. Logs and `install.complete` are kept.
+To see exactly which command fails, run `bash -x check-adminbolt.sh -n <hostname>`: Bash prints every line before it runs it.
 
 It does not prove the panel is reachable from the internet or that a customer can sign in. Do that once by hand: open `https://<hostname>:8443` from outside and sign in.
 
